@@ -16,10 +16,10 @@ import Layout from '../layouts/Layout.astro';
         <span class="badge">v0.1.4</span>
       </a>
       <nav class="nav">
-        <a href="/">Home</a>
-        <a href="/docs" class="nav-active">Docs</a>
-        <a href="/#donate">Support</a>
-        <a href="/#download" class="nav-download">Download</a>
+        <a href="/" data-i18n="nav_home">Home</a>
+        <a href="/docs" class="nav-active" data-i18n="nav_docs">Docs</a>
+        <a href="/#donate" data-i18n="nav_donate">Support</a>
+        <a href="/#download" class="nav-download" data-i18n="nav_download">Download</a>
         <a href="https://github.com/lifescreen-recorder/Code" target="_blank" rel="noopener">GitHub</a>
       </nav>
     </div>
@@ -27,24 +27,24 @@ import Layout from '../layouts/Layout.astro';
 
   <main class="container docs-layout">
     <aside class="docs-sidebar">
-      <div class="toc-title">Documentation</div>
-      <a href="#overview">What is LifeScreen?</a>
-      <a href="#why-zig">Why Zig &amp; Native C?</a>
-      <a href="#how-it-works">How It Works (Pipeline)</a>
-      <a href="#capture">Capture Backends</a>
-      <a href="#encoding">GPU Encoding &amp; Quality</a>
-      <a href="#audio">Audio &amp; AI Noise Suppression</a>
-      <a href="#webcam">Webcam Studio &amp; Overlays</a>
-      <a href="#streaming">Live Streaming (RTMP / SRT)</a>
-      <a href="#screenshots">Screenshot Studio</a>
-      <a href="#hotkeys">Keybinds, Tray &amp; Languages</a>
-      <a href="#build">Build From Source</a>
-      <a href="#support">Support the Project</a>
+      <div class="toc-title" data-i18n="toc_title">Documentation</div>
+      <a href="#overview" data-i18n="t_overview">What is LifeScreen?</a>
+      <a href="#why-zig" data-i18n="t_why">Why Zig &amp; Native C?</a>
+      <a href="#how-it-works" data-i18n="t_how">How It Works (Pipeline)</a>
+      <a href="#capture" data-i18n="t_capture">Capture Backends</a>
+      <a href="#encoding" data-i18n="t_enc">GPU Encoding &amp; Quality</a>
+      <a href="#audio" data-i18n="t_audio">Audio &amp; AI Noise Suppression</a>
+      <a href="#webcam" data-i18n="t_cam">Webcam Studio &amp; Overlays</a>
+      <a href="#streaming" data-i18n="t_stream">Live Streaming (RTMP / SRT)</a>
+      <a href="#screenshots" data-i18n="t_shot">Screenshot Studio</a>
+      <a href="#hotkeys" data-i18n="t_keys">Keybinds, Tray &amp; Languages</a>
+      <a href="#build" data-i18n="t_build">Build From Source</a>
+      <a href="#support" data-i18n="t_sup">Support the Project</a>
     </aside>
 
     <article class="docs-content">
-      <h1>LifeScreen Documentation</h1>
-      <p class="lead">
+      <h1 data-i18n="docs_h1">LifeScreen Documentation</h1>
+      <p class="lead" data-i18n="docs_lead">
         Complete technical guide to LifeScreen Recorder (<code>v0.1.4</code>) — an ultra-lightweight, open-source (GPLv3) screen recorder, game capture engine, live streamer, and screenshot editor built in <strong>Zig</strong>, <strong>C11</strong>, and <strong>C++17</strong>.
       </p>
 
