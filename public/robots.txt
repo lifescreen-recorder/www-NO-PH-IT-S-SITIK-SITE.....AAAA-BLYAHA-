@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lifescreen-recorder.github.io/sitemap.xml

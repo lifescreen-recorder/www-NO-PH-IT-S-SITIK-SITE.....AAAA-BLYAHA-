@@ -1,0 +1,454 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout
+  title="LifeScreen Documentation — Architecture, Why Zig, Features & Streaming Guide"
+  description="Official English documentation for LifeScreen Recorder: how the Zero-Copy GPU pipeline works, why Zig + C11/C++17 was chosen, capture APIs, AI noise suppression, RTMP streaming, Screenshot Studio, custom keybinds, and building from source."
+  canonicalPath="/docs/"
+  lang="en"
+>
+  <header class="header">
+    <div class="container header-content">
+      <a href="/" class="logo">
+        <img src="/icon.png" alt="LifeScreen Logo" class="logo-img" />
+        <span class="logo-text">LifeScreen</span>
+        <span class="badge">v0.1.4</span>
+      </a>
+      <nav class="nav">
+        <a href="/">Home</a>
+        <a href="/docs" class="nav-active">Docs</a>
+        <a href="/#donate">Support</a>
+        <a href="/#download" class="nav-download">Download</a>
+        <a href="https://github.com/lifescreen-recorder/Code" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar">
+      <div class="toc-title">Documentation</div>
+      <a href="#overview">What is LifeScreen?</a>
+      <a href="#why-zig">Why Zig &amp; Native C?</a>
+      <a href="#how-it-works">How It Works (Pipeline)</a>
+      <a href="#capture">Capture Backends</a>
+      <a href="#encoding">GPU Encoding &amp; Quality</a>
+      <a href="#audio">Audio &amp; AI Noise Suppression</a>
+      <a href="#webcam">Webcam Studio &amp; Overlays</a>
+      <a href="#streaming">Live Streaming (RTMP / SRT)</a>
+      <a href="#screenshots">Screenshot Studio</a>
+      <a href="#hotkeys">Keybinds, Tray &amp; Languages</a>
+      <a href="#build">Build From Source</a>
+      <a href="#support">Support the Project</a>
+    </aside>
+
+    <article class="docs-content">
+      <h1>LifeScreen Documentation</h1>
+      <p class="lead">
+        Complete technical guide to LifeScreen Recorder (<code>v0.1.4</code>) — an ultra-lightweight, open-source (GPLv3) screen recorder, game capture engine, live streamer, and screenshot editor built in <strong>Zig</strong>, <strong>C11</strong>, and <strong>C++17</strong>.
+      </p>
+
+      <section id="overview">
+        <h2>What is LifeScreen?</h2>
+        <p>
+          LifeScreen is designed for people who want smooth 60–240 FPS recordings, crisp video quality, and modern creator tools <strong>without heavy CPU, GPU, or RAM overhead</strong>. Unlike Electron apps or bloated multi-scene suites, LifeScreen compiles down to a single tiny native binary (~3–4 MB executable in ReleaseFast) with minimal memory usage — making it work smoothly on both modern gaming rigs and weak laptops with 2 GB RAM and integrated Intel UHD graphics.
+        </p>
+        <div class="pill-row">
+          <span class="pill">Zero-Copy GPU</span>
+          <span class="pill">DX11 / DX12 / OpenGL / Vulkan</span>
+          <span class="pill">NVENC · QSV · AMF · AV1</span>
+          <span class="pill">RTMP / RTMPS / SRT</span>
+          <span class="pill">AI Spectral Denoiser</span>
+          <span class="pill">Screenshot Studio</span>
+          <span class="pill">18 Languages</span>
+          <span class="pill">GPLv3 Free</span>
+        </div>
+      </section>
+
+      <section id="why-zig">
+        <h2>Why Zig &amp; Native C?</h2>
+        <p>
+          Most modern desktop recorders struggle with either garbage-collection pauses, multi-hundred-megabyte runtimes, or fragile build systems. LifeScreen chooses <strong>Zig 0.17</strong> paired with small focused <strong>C11 / C++17</strong> bridges for four key reasons:
+        </p>
+        <ul>
+          <li><strong>No Garbage Collector, No Stutters:</strong> Deterministic manual memory allocation guarantees zero GC pauses during competitive gameplay or 60 FPS recording.</li>
+          <li><strong>Direct ABI Interop:</strong> Zig talks directly to Win32, Direct3D 11, DXGI, WASAPI, Media Foundation, and FFmpeg C libraries with zero marshaling overhead.</li>
+          <li><strong>Built-in Cross-Compilation &amp; Tiny Binaries:</strong> Zig provides a single unified build system (<code>zig build</code>) that compiles C, C++, and Zig together cleanly for Windows, Linux, and macOS.</li>
+          <li><strong>Safety &amp; Performance Together:</strong> Zig's explicit error unions, comptime checks, and tight struct layouts catch crashes early while running at native C speed.</li>
+        </ul>
+      </section>
+
+      <section id="how-it-works">
+        <h2>How It Works (Zero-Copy Pipeline)</h2>
+        <p>
+          Every recording or stream runs across dedicated, real-time prioritized threads (MMCSS <code>Games</code> and <code>Pro Audio</code>) linked by a lock-free ring buffer:
+        </p>
+        <pre><code>[Screen / Game Texture (GPU VRAM)]
+        │  DXGI Desktop Duplication / WGC / Vulkan Layer
+        ▼
+[GPU Camera &amp; Overlay Compositor]   (D3D11 HLSL Pixel Shader)
+        │  Rounded corners, alpha GIF/PNG, glow, chroma key
+        ▼
+[D3D11 Hardware Video Processor]    (Exact BT.709 color space)
+        │  Zero-CPU BGRA → NV12 conversion + scaling
+        ▼
+[Hardware Video Encoder]            (NVENC HQ / QSV / AMF / x264)
+        │  Single encode pass shared by BOTH file &amp; stream
+        ├──► [MKV / MP4 / MOV File Muxer]  (crash-safe container)
+        └──► [FLV / MPEG-TS Stream Muxer]  (RTMP / RTMPS / SRT)</code></pre>
+        <p>
+          Video timestamps are strictly anchored to the monotonic hardware wall clock (<code>QueryPerformanceCounter</code>) so recordings never speed up or drift away from audio — even if the encoder is briefly busy or recording is paused and resumed.
+        </p>
+      </section>
+
+      <section id="capture">
+        <h2>Capture Backends</h2>
+        <ul>
+          <li><strong>DXGI Desktop Duplication (Screen):</strong> Ultra-fast desktop capture with HDR10 / WCG support (<code>IDXGIOutput5::DuplicateOutput1</code>). Automatically recovers from <code>DXGI_ERROR_ACCESS_LOST</code> (Alt+Tab, UAC prompts, resolution changes) without crashing or corrupting the file.</li>
+          <li><strong>Windows Graphics Capture (Window / OpenGL):</strong> Hardware-composed flip capture for individual windows and OpenGL apps without hook timeouts.</li>
+          <li><strong>Game Capture (D3D11, D3D12, Vulkan):</strong> Includes an official Khronos Vulkan Layer manifest (<code>lifescreen_vulkan_layer.json</code>) and MSAA resolve support for clean, anti-cheat-friendly game capture.</li>
+        </ul>
+      </section>
+
+      <section id="encoding">
+        <h2>GPU Encoding &amp; Quality Tuning</h2>
+        <p>LifeScreen automatically detects the fastest encoder available on your GPU and applies tuned quality settings:</p>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Backend</th>
+              <th>Default Tuning</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>NVIDIA NVENC</strong></td>
+              <td><code>tune=hq</code>, Spatial/Temporal AQ, <code>multipass=qres</code></td>
+              <td>Sharp image at low bitrates; switches to <code>ll</code> in Weak PC Mode.</td>
+            </tr>
+            <tr>
+              <td><strong>Intel QSV</strong></td>
+              <td><code>extbrc=1</code>, <code>scenario=gamestreaming</code></td>
+              <td>Ideal for Pentium / Celeron / Intel UHD laptops &amp; Arc GPUs.</td>
+            </tr>
+            <tr>
+              <td><strong>AMD AMF</strong></td>
+              <td>Speed / Balanced / Quality presets</td>
+              <td>Full H.264, HEVC, and AV1 support on Radeon GPUs.</td>
+            </tr>
+            <tr>
+              <td><strong>Software x264</strong></td>
+              <td><code>aq-mode=1:subme=3:me=hex:deblock=0,0</code></td>
+              <td>Clean dark scenes and motion; ultra-light fallback for Weak PC Mode.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="audio">
+        <h2>Audio Engine &amp; AI Noise Suppression</h2>
+        <ul>
+          <li><strong>Hot-Reconnect WASAPI:</strong> Detects headset unplugs or default device changes (<code>AUDCLNT_E_DEVICE_INVALIDATED</code>) and reconnects automatically while keeping the timeline padded with silence so A/V sync never breaks.</li>
+          <li><strong>Per-Process Audio Isolation:</strong> Capture <em>only</em> a specific game/app or <em>exclude</em> a noisy app like Discord using Windows 10/11 Process Loopback (<code>VAD\Process_Loopback</code>).</li>
+          <li><strong>AI Bark-Band Spectral Denoiser:</strong> Low-latency (~5 ms) 512-point FFT overlap-add noise suppressor with 16 perceptual Bark bands and speech VAD. Keeps your voice crisp while removing keyboard/fan noise even while speaking.</li>
+          <li><strong>Separate Mic &amp; System Audio:</strong> One checkbox inside the Audio card puts <strong>your microphone inside the video file</strong> and saves <strong>system/headphone audio separately as <code>_system.wav</code></strong> (48 kHz stereo). Multi-track MKV is also supported.</li>
+        </ul>
+      </section>
+
+      <section id="webcam">
+        <h2>Webcam Studio &amp; Web Overlays</h2>
+        <ul>
+          <li><strong>Live Studio Panel:</strong> Drag, resize (corner handle or mouse wheel), and snap your webcam directly inside the 16:9 Live Preview tab with magnetic center guides.</li>
+          <li><strong>Quality &amp; Filters:</strong> Auto-selects the best HD mode (720p/1080p), plus real-time brightness, contrast, saturation, sharpness, denoise, vignette, 6 color presets, neon glow, borders, rounded/circle avatar mask, and chroma key.</li>
+          <li><strong>Web &amp; Local Overlays:</strong> Load PNG, JPG, BMP, WEBP, or animated transparent GIF files from disk or HTTP/HTTPS URLs directly into your scene.</li>
+        </ul>
+      </section>
+
+      <section id="streaming">
+        <h2>Live Streaming (RTMP / RTMPS / SRT)</h2>
+        <p>
+          Open the <strong>Live Stream</strong> tab to broadcast to <strong>YouTube</strong>, <strong>Twitch</strong>, <strong>Kick</strong>, or any custom RTMP/RTMPS/SRT server. Streaming shares the exact same encoded packets as local recording, so you can stream <strong>and</strong> save a local backup copy simultaneously with virtually zero extra CPU cost.
+        </p>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Preset</th>
+              <th>Recommended Bitrate (CBR)</th>
+              <th>Use Case</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>720p 30 FPS</td><td><code>3000 kbps</code></td><td>Weak internet or laptops</td></tr>
+            <tr><td>720p 60 FPS</td><td><code>4500 kbps</code></td><td>Fast gameplay, crisp motion</td></tr>
+            <tr><td>1080p 60 FPS</td><td><code>6000–8000 kbps</code></td><td>High-quality Twitch / YouTube streams</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="screenshots">
+        <h2>Screenshot Studio</h2>
+        <p>
+          Capture the <strong>Full Screen</strong> or an interactive <strong>Region Snip</strong>, enhance the image (brightness, contrast, saturation, sharpness, vignette, presets), annotate directly on the canvas (<strong>Pen</strong>, <strong>Highlighter</strong>, <strong>Line</strong>, <strong>Arrow</strong>, <strong>Box</strong>), and protect sensitive data using the real <strong>Blur / Pixelate</strong> tool. Export directly to PNG or copy to clipboard (<code>Ctrl+V</code> ready).
+        </p>
+      </section>
+
+      <section id="hotkeys">
+        <h2>Keybinds, System Tray &amp; Languages</h2>
+        <table class="doc-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Default Hotkey</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Start / Stop Recording</td><td><code>F9</code></td></tr>
+            <tr><td>Pause / Resume Recording</td><td><code>Ctrl + Shift + P</code></td></tr>
+            <tr><td>Start / Stop Live Stream</td><td><code>Ctrl + Shift + L</code></td></tr>
+            <tr><td>Screenshot (Region Snip)</td><td><code>Ctrl + Shift + S</code></td></tr>
+            <tr><td>Screenshot (Full Screen)</td><td><code>Ctrl + Shift + F</code></td></tr>
+          </tbody>
+        </table>
+        <p>
+          Every hotkey can be rebound interactively under <strong>Settings → Hotkeys &amp; Overlay</strong>. You can also hide LifeScreen to the <strong>System Tray</strong> to start/stop/pause recordings, open the output folder, or restore the window at any time. The UI includes 3 themes (Dark, Violet, Light), <strong>18 languages</strong> with automatic font fallbacks, clickable recording-saved notifications, and one-click GitHub auto-updates.
+        </p>
+      </section>
+
+      <section id="build">
+        <h2>Build From Source</h2>
+        <pre><code>git clone https://github.com/lifescreen-recorder/Code.git
+cd Code
+zig build test
+zig build -Doptimize=ReleaseFast</code></pre>
+        <p>Requires <strong>Zig 0.17.0</strong>. The compiled executable is placed in <code>zig-out/bin/lifescreen.exe</code>.</p>
+      </section>
+
+      <section id="support">
+        <h2>Support the Project</h2>
+        <p>If LifeScreen helps you record or stream smoothly, consider supporting continued development:</p>
+        <div class="support-links">
+          <a href="https://ko-fi.com/meowlab" target="_blank" rel="noopener" class="sup-btn sup-kofi">Ko-fi</a>
+          <a href="https://send.monobank.ua/jar/7cQ5hJtFDy" target="_blank" rel="noopener" class="sup-btn sup-mono">Monobank</a>
+          <a href="https://www.youtube.com/@Baneronetwo/join" target="_blank" rel="noopener" class="sup-btn sup-yt">YouTube Membership</a>
+        </div>
+      </section>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-content">
+      <span>© 2026 LifeScreen Recorder · GNU GPLv3</span>
+      <a href="/">← Back to Home</a>
+    </div>
+  </footer>
+</Layout>
+
+<style>
+  .container {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  .header {
+    background: #0f131a;
+    border-bottom: 1px solid #1e2633;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .header-content {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-img { width: 32px; height: 32px; border-radius: 6px; }
+  .logo-text { font-size: 1.15rem; font-weight: 700; color: #f8fafc; }
+
+  .badge {
+    background: #1e293b;
+    color: #38bdf8;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    border: 1px solid #0284c7;
+  }
+
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    font-size: 0.95rem;
+  }
+
+  .nav a:hover, .nav-active, .nav-download { color: #38bdf8; }
+  .nav-active, .nav-download { font-weight: 600; }
+
+  .docs-layout {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    gap: 40px;
+    padding: 40px 20px 64px;
+  }
+
+  .docs-sidebar {
+    position: sticky;
+    top: 86px;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: #0f131a;
+    border: 1px solid #1e2633;
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .toc-title {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #38bdf8;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .docs-sidebar a {
+    font-size: 0.9rem;
+    color: #94a3b8;
+    padding: 5px 8px;
+    border-radius: 6px;
+  }
+
+  .docs-sidebar a:hover {
+    color: #f8fafc;
+    background: rgba(56, 189, 248, 0.12);
+  }
+
+  .docs-content h1 {
+    font-size: 2.3rem;
+    color: #f8fafc;
+    margin-bottom: 10px;
+  }
+
+  .lead {
+    color: #94a3b8;
+    font-size: 1.08rem;
+    margin-bottom: 28px;
+  }
+
+  .docs-content section {
+    margin-bottom: 38px;
+    scroll-margin-top: 84px;
+  }
+
+  .docs-content h2 {
+    font-size: 1.45rem;
+    color: #f8fafc;
+    border-bottom: 1px solid #1e2633;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+
+  .docs-content p {
+    color: #cbd5e1;
+    margin-bottom: 12px;
+  }
+
+  .docs-content ul {
+    padding-left: 22px;
+    color: #cbd5e1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .pill {
+    background: #111827;
+    border: 1px solid #1e293b;
+    color: #7dd3fc;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 9999px;
+  }
+
+  .doc-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 18px;
+    background: #0f131a;
+    border: 1px solid #1e2633;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .doc-table th, .doc-table td {
+    text-align: left;
+    padding: 11px 14px;
+    border-bottom: 1px solid #1e2633;
+    font-size: 0.92rem;
+  }
+
+  .doc-table th {
+    background: #141b26;
+    color: #38bdf8;
+    font-weight: 600;
+  }
+
+  .support-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .sup-btn {
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: #fff;
+  }
+
+  .sup-kofi { background: #ff5e5b; }
+  .sup-mono { background: #1f2937; border: 1px solid #374151; }
+  .sup-yt { background: #dc2626; }
+
+  .footer {
+    border-top: 1px solid #1e2633;
+    background: #0f131a;
+    padding: 24px 0;
+  }
+
+  .footer-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: #94a3b8;
+    font-size: 0.9rem;
+  }
+
+  @media (max-width: 860px) {
+    .docs-layout { grid-template-columns: 1fr; }
+    .docs-sidebar { position: static; }
+  }
+</style>
